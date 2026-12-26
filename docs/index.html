@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>imgshrink — 图片压缩 / Image Shrinker</title>
+<meta name="description" content="在浏览器本地批量缩放、转换、压缩图片，不上传服务器。Shrink images locally in your browser.">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1c2333; --muted: #68738c;
+    --border: #dde2ec; --accent: #2563eb; --accent-dark: #1d4ed8;
+    --good: #15803d; --bad: #b91c1c; --drop: #eef4ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10141d; --card: #1a2030; --text: #e8ecf5; --muted: #98a3ba;
+      --border: #2b3449; --accent: #5b8cff; --accent-dark: #3f74e8;
+      --good: #4ade80; --bad: #f87171; --drop: #16233f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC",
+      "Microsoft YaHei", sans-serif; line-height: 1.55;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 18px 60px; }
+  header h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; }
+  header h1 .accent { color: var(--accent); }
+  header p { color: var(--muted); margin: 6px 0 0; }
+  .privacy {
+    display: inline-block; margin-top: 10px; padding: 4px 12px; font-size: .85rem;
+    border: 1px solid var(--border); border-radius: 999px; background: var(--card);
+  }
+  #drop {
+    margin-top: 22px; padding: 42px 20px; text-align: center; cursor: pointer;
+    border: 2px dashed var(--border); border-radius: 16px; background: var(--card);
+    transition: border-color .15s, background .15s;
+  }
+  #drop.over, #drop:hover { border-color: var(--accent); background: var(--drop); }
+  #drop .big { font-size: 1.15rem; font-weight: 600; }
+  #drop .small { color: var(--muted); font-size: .9rem; margin-top: 4px; }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 18px 26px; align-items: end;
+    margin-top: 18px; padding: 16px 18px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 16px;
+  }
+  .controls label { display: flex; flex-direction: column; gap: 6px; font-size: .88rem; color: var(--muted); }
+  .controls input[type="number"], .controls select {
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg); color: var(--text); font-size: 1rem; width: 130px;
+  }
+  .controls select { width: 150px; }
+  .quality { min-width: 200px; flex: 1; max-width: 320px; }
+  .quality .row { display: flex; justify-content: space-between; }
+  .quality output { color: var(--text); font-weight: 600; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .hint { font-size: .8rem; color: var(--muted); }
+  .toolbar {
+    display: none; flex-wrap: wrap; gap: 12px; align-items: center;
+    margin-top: 18px;
+  }
+  .toolbar.show { display: flex; }
+  .toolbar .summary { color: var(--muted); margin-right: auto; }
+  .toolbar .summary b { color: var(--good); }
+  button {
+    padding: 9px 18px; border: 0; border-radius: 10px; cursor: pointer;
+    background: var(--accent); color: #fff; font-size: .95rem; font-weight: 600;
+  }
+  button:hover { background: var(--accent-dark); }
+  button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+  button.ghost:hover { color: var(--text); }
+  #grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px; margin-top: 16px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 14px; overflow: hidden;
+  }
+  .card .name {
+    font-weight: 600; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; margin-bottom: 10px;
+  }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pair figure { margin: 0; }
+  .pair img {
+    width: 100%; height: 150px; object-fit: contain; display: block;
+    background: repeating-conic-gradient(var(--border) 0% 25%, var(--bg) 0% 50%) 0 0/16px 16px;
+    border-radius: 10px;
+  }
+  .pair figcaption { font-size: .82rem; color: var(--muted); margin-top: 6px; text-align: center; }
+  .pair figcaption b { color: var(--text); }
+  .savings { text-align: center; margin: 10px 0 2px; font-weight: 700; }
+  .savings.good { color: var(--good); }
+  .savings.bad { color: var(--bad); }
+  .card .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .card .actions button { flex: 1; padding: 8px 10px; font-size: .9rem; }
+  .card .error { color: var(--bad); font-size: .9rem; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .88rem; }
+  footer code { background: var(--card); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>img<span class="accent">shrink</span></h1>
+    <p>批量缩放、转换、压缩图片 · Batch resize, convert &amp; compress images</p>
+    <span class="privacy">🔒 全部在你的浏览器本地处理，不上传任何服务器 · Everything runs locally, nothing is uploaded</span>
+  </header>
+
+  <div id="drop" role="button" tabindex="0" aria-label="选择或拖入图片">
+    <div class="big">把图片拖到这里，或点击选择</div>
+    <div class="small">Drop images here or click to choose · 支持多选 / multiple files · PNG / JPEG / WebP / GIF / BMP …</div>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+  </div>
+
+  <div class="controls">
+    <label>最大宽度 Max width (px)
+      <input id="maxW" type="number" min="1" placeholder="不限 / none">
+    </label>
+    <label>最大高度 Max height (px)
+      <input id="maxH" type="number" min="1" placeholder="不限 / none">
+    </label>
+    <label>输出格式 Format
+      <select id="format">
+        <option value="image/webp" selected>WebP（体积最小）</option>
+        <option value="image/jpeg">JPEG（兼容最好）</option>
+        <option value="image/png">PNG（无损）</option>
+      </select>
+    </label>
+    <label class="quality">
+      <span class="row"><span>质量 Quality</span><output id="qualityOut">82</output></span>
+      <input id="quality" type="range" min="1" max="100" value="82">
+      <span class="hint" id="qualityHint">质量越低体积越小；PNG 为无损格式，不受此滑杆影响。</span>
+    </label>
+  </div>
+
+  <div class="toolbar" id="toolbar">
+    <span class="summary" id="summary"></span>
+    <button id="downloadAll" type="button">全部下载 Download all</button>
+    <button id="clear" type="button" class="ghost">清空 Clear</button>
+  </div>
+
+  <div id="grid"></div>
+
+  <footer>
+    <p>命令行版（批量处理文件夹）：<code>pip install imgshrink[pillow]</code> 后运行
+    <code>imgshrink 输入目录 -o 输出目录 --format webp --max-width 1600 --quality 82 --recursive</code>。
+    PPM/BMP 无需任何第三方库；PNG/JPEG/WebP 在命令行需要可选的 Pillow，而本页用浏览器自带的图片编解码，所以免安装。</p>
+    <p>CLI version: <code>imgshrink INPUT -o OUTPUT --format webp --max-width 1600 --quality 82 --recursive</code>.
+    MIT License © manwcismo.</p>
+  </footer>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const drop = $("drop"), fileInput = $("file"), grid = $("grid");
+const items = []; // {id, file, origUrl, img, blob, outUrl, outName, error}
+let nextId = 1, reprocessTimer = null;
+
+const EXT = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png" };
+
+function fmtBytes(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(2) + " MB";
+}
+
+function settings() {
+  const maxW = parseInt($("maxW").value, 10);
+  const maxH = parseInt($("maxH").value, 10);
+  return {
+    maxW: Number.isFinite(maxW) && maxW > 0 ? maxW : null,
+    maxH: Number.isFinite(maxH) && maxH > 0 ? maxH : null,
+    type: $("format").value,
+    quality: Number($("quality").value) / 100,
+  };
+}
+
+function targetSize(w, h, s) {
+  let ratio = 1;
+  if (s.maxW && w > s.maxW) ratio = Math.min(ratio, s.maxW / w);
+  if (s.maxH && h > s.maxH) ratio = Math.min(ratio, s.maxH / h);
+  return [Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio))];
+}
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("浏览器无法解码这张图片 / cannot decode"));
+    img.src = url;
+  });
+}
+
+async function process(item) {
+  const s = settings();
+  const [w, h] = targetSize(item.img.naturalWidth, item.img.naturalHeight, s);
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (s.type === "image/jpeg") { // JPEG has no alpha: composite on white
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(item.img, 0, 0, w, h);
+  const blob = await new Promise((resolve) =>
+    canvas.toBlob(resolve, s.type, s.type === "image/png" ? undefined : s.quality));
+  if (!blob) throw new Error("浏览器编码失败 / encoding failed");
+  if (item.outUrl) URL.revokeObjectURL(item.outUrl);
+  item.blob = blob;
+  item.outUrl = URL.createObjectURL(blob);
+  item.outW = w; item.outH = h;
+  // Some browsers (older Safari) silently fall back to PNG for WebP.
+  const actualType = blob.type || s.type;
+  item.note = actualType !== s.type
+    ? "此浏览器不支持编码 " + EXT[s.type].toUpperCase() + "，已改用 " + (EXT[actualType] || actualType)
+    : "";
+  const stem = item.file.name.replace(/\.[^.]*$/, "") || "image";
+  item.outName = stem + "_shrunk." + (EXT[actualType] || "img");
+}
+
+function render() {
+  grid.innerHTML = "";
+  let totalIn = 0, totalOut = 0, done = 0;
+  for (const item of items) {
+    const card = document.createElement("div");
+    card.className = "card";
+    if (item.error) {
+      card.innerHTML = '<div class="name"></div><div class="error"></div>';
+      card.querySelector(".name").textContent = item.file.name;
+      card.querySelector(".error").textContent = "⚠ " + item.error;
+    } else if (!item.blob) {
+      card.innerHTML = '<div class="name"></div><div class="hint">处理中… Processing…</div>';
+      card.querySelector(".name").textContent = item.file.name;
+    } else {
+      done++; totalIn += item.file.size; totalOut += item.blob.size;
+      const pct = item.file.size ? (1 - item.blob.size / item.file.size) * 100 : 0;
+      card.innerHTML =
+        '<div class="name"></div>' +
+        '<div class="pair">' +
+          '<figure><img alt="原图 original"><figcaption>原图 <b></b><br><span></span></figcaption></figure>' +
+          '<figure><img alt="压缩后 compressed"><figcaption>压缩后 <b></b><br><span></span></figcaption></figure>' +
+        '</div>' +
+        '<div class="savings"></div>' +
+        (item.note ? '<div class="hint" style="text-align:center"></div>' : "") +
+        '<div class="actions"><button type="button">下载这一张 Download</button>' +
+        '<button type="button" class="ghost">移除 Remove</button></div>';
+      card.querySelector(".name").textContent = item.file.name;
+      const imgs = card.querySelectorAll("img");
+      imgs[0].src = item.origUrl; imgs[1].src = item.outUrl;
+      const caps = card.querySelectorAll("figcaption");
+      caps[0].querySelector("b").textContent = fmtBytes(item.file.size);
+      caps[0].querySelector("span").textContent =
+        item.img.naturalWidth + "×" + item.img.naturalHeight;
+      caps[1].querySelector("b").textContent = fmtBytes(item.blob.size);
+      caps[1].querySelector("span").textContent = item.outW + "×" + item.outH;
+      const savings = card.querySelector(".savings");
+      savings.textContent = pct >= 0
+        ? "省了 " + pct.toFixed(1) + "% · saved " + pct.toFixed(1) + "%"
+        : "反而大了 " + (-pct).toFixed(1) + "%，试试降低质量或换 WebP";
+      savings.className = "savings " + (pct >= 0 ? "good" : "bad");
+      if (item.note) card.querySelector(".hint").textContent = item.note;
+      const [dl, rm] = card.querySelectorAll(".actions button");
+      dl.addEventListener("click", () => download(item));
+      rm.addEventListener("click", () => removeItem(item));
+    }
+    grid.appendChild(card);
+  }
+  $("toolbar").classList.toggle("show", items.length > 0);
+  if (done) {
+    const pct = totalIn ? (1 - totalOut / totalIn) * 100 : 0;
+    $("summary").innerHTML =
+      done + " 张 · " + fmtBytes(totalIn) + " → " + fmtBytes(totalOut) +
+      " · 共省 <b>" + pct.toFixed(1) + "%</b>";
+  } else {
+    $("summary").textContent = items.length ? "处理中… Processing…" : "";
+  }
+}
+
+function download(item) {
+  const a = document.createElement("a");
+  a.href = item.outUrl;
+  a.download = item.outName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function removeItem(item) {
+  URL.revokeObjectURL(item.origUrl);
+  if (item.outUrl) URL.revokeObjectURL(item.outUrl);
+  items.splice(items.indexOf(item), 1);
+  render();
+}
+
+async function addFiles(fileList) {
+  const files = [...fileList].filter((f) => f.type.startsWith("image/") || /\.(ppm|bmp)$/i.test(f.name));
+  for (const file of files) {
+    const item = { id: nextId++, file, origUrl: URL.createObjectURL(file), blob: null, error: "" };
+    items.push(item);
+    render();
+    try {
+      item.img = await loadImage(item.origUrl);
+      await process(item);
+    } catch (err) {
+      item.error = err.message || String(err);
+    }
+    render();
+  }
+}
+
+async function reprocessAll() {
+  for (const item of items) {
+    if (item.error || !item.img) continue;
+    try { await process(item); } catch (err) { item.error = err.message || String(err); }
+  }
+  render();
+}
+
+function scheduleReprocess() {
+  clearTimeout(reprocessTimer);
+  reprocessTimer = setTimeout(reprocessAll, 250);
+}
+
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+});
+fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
+for (const evt of ["dragenter", "dragover"]) {
+  drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.add("over"); });
+}
+for (const evt of ["dragleave", "drop"]) {
+  drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.remove("over"); });
+}
+drop.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => e.preventDefault());
+
+$("quality").addEventListener("input", () => {
+  $("qualityOut").textContent = $("quality").value;
+  scheduleReprocess();
+});
+for (const id of ["maxW", "maxH", "format"]) {
+  $(id).addEventListener("input", scheduleReprocess);
+  $(id).addEventListener("change", scheduleReprocess);
+}
+$("downloadAll").addEventListener("click", async () => {
+  // Trigger one download per file, spaced out so browsers allow them all.
+  for (const item of items) {
+    if (!item.blob) continue;
+    download(item);
+    await new Promise((r) => setTimeout(r, 350));
+  }
+});
+$("clear").addEventListener("click", () => {
+  for (const item of [...items]) removeItem(item);
+});
+</script>
+</body>
+</html>

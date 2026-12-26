@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imgshrink"
+version = "0.1.0"
+description = "Batch resize, convert and shrink images. PPM/BMP with the standard library alone; PNG/JPEG/WebP/GIF via optional Pillow. Includes a no-install browser version."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "manwcismo" }]
+keywords = ["image", "resize", "compress", "ppm", "bmp", "cli"]
+dependencies = []
+
+[project.optional-dependencies]
+pillow = ["Pillow>=9"]
+
+[project.scripts]
+imgshrink = "imgshrink.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
