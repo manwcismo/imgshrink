@@ -112,7 +112,7 @@
 
   <div id="drop" role="button" tabindex="0" aria-label="选择或拖入图片">
     <div class="big">把图片拖到这里，或点击选择</div>
-    <div class="small">Drop images here or click to choose · 支持多选 / multiple files · PNG / JPEG / WebP / GIF / BMP …</div>
+    <div class="small">Drop images here or click to choose · 支持多选 / multiple files · PNG / JPEG / WebP / GIF / BMP（PPM 请用命令行版 / PPM needs the CLI）</div>
     <input id="file" type="file" accept="image/*" multiple hidden>
   </div>
 
@@ -146,7 +146,7 @@
   <div id="grid"></div>
 
   <footer>
-    <p>命令行版（批量处理文件夹）：<code>pip install imgshrink[pillow]</code> 后运行
+    <p>命令行版（批量处理文件夹）：克隆仓库后 <code>pip install ".[pillow]"</code>，再运行
     <code>imgshrink 输入目录 -o 输出目录 --format webp --max-width 1600 --quality 82 --recursive</code>。
     PPM/BMP 无需任何第三方库；PNG/JPEG/WebP 在命令行需要可选的 Pillow，而本页用浏览器自带的图片编解码，所以免安装。</p>
     <p>CLI version: <code>imgshrink INPUT -o OUTPUT --format webp --max-width 1600 --quality 82 --recursive</code>.
@@ -221,7 +221,12 @@ async function process(item) {
     ? "此浏览器不支持编码 " + EXT[s.type].toUpperCase() + "，已改用 " + (EXT[actualType] || actualType)
     : "";
   const stem = item.file.name.replace(/\.[^.]*$/, "") || "image";
-  item.outName = stem + "_shrunk." + (EXT[actualType] || "img");
+  const ext = EXT[actualType] || "img";
+  // Two inputs with the same name must not download as the same file.
+  const taken = new Set(items.filter((o) => o !== item).map((o) => o.outName));
+  let name = stem + "_shrunk." + ext;
+  for (let n = 2; taken.has(name); n++) name = stem + "_shrunk-" + n + "." + ext;
+  item.outName = name;
 }
 
 function render() {

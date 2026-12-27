@@ -6,6 +6,7 @@ No third-party code is used anywhere in this module.
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass
 
@@ -196,6 +197,12 @@ def parse_bmp(data: bytes) -> Image:
             pixels[d + 1] = data[s + 1]  # G
             pixels[d + 2] = data[s]      # B
             pixels[d + 3] = data[s + 3] if bpp == 32 else 255
+    if bpp == 32 and not any(pixels[3::4]):
+        # Many BMP writers leave the reserved alpha byte at 0 for every
+        # pixel.  That means "unused", not "fully transparent" -- treating
+        # it literally would turn the image invisible (e.g. all-white when
+        # composited to JPEG).
+        pixels[3::4] = b"\xff" * (width * height)
     return Image(width, height, bytes(pixels))
 
 
@@ -237,6 +244,11 @@ def write_bmp(image: Image, bit_depth: int = 24) -> bytes:
 # Resizing
 # ---------------------------------------------------------------------------
 
+#: Safety cap on output size (100 megapixels, in line with Pillow's
+#: decompression-bomb threshold).  Pure-Python pixel loops would be
+#: unusable far below this anyway.
+MAX_PIXELS = 100_000_000
+
 def target_size(
     width: int,
     height: int,
@@ -249,10 +261,16 @@ def target_size(
     `scale` multiplies both sides (may upscale). max_width/max_height only
     ever shrink, preserving aspect ratio. If both are given, scale applies
     first and the max bounds then cap the result.
+
+    Raises ValueError for non-positive bounds, a non-finite scale, or a
+    result over MAX_PIXELS (a guard against accidental huge allocations).
     """
+    for name, bound in (("max_width", max_width), ("max_height", max_height)):
+        if bound is not None and bound <= 0:
+            raise ValueError(f"{name} must be positive")
     if scale is not None:
-        if scale <= 0:
-            raise ValueError("scale must be positive")
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError("scale must be a positive finite number")
         new_w = max(1, round(width * scale))
         new_h = max(1, round(height * scale))
     else:
@@ -265,6 +283,12 @@ def target_size(
     if ratio < 1.0:
         new_w = max(1, round(new_w * ratio))
         new_h = max(1, round(new_h * ratio))
+    if new_w * new_h > MAX_PIXELS:
+        raise ValueError(
+            f"output would be {new_w}x{new_h} ({new_w * new_h} pixels), "
+            f"over the {MAX_PIXELS}-pixel safety limit; "
+            "use --max-width/--max-height or a smaller --scale"
+        )
     return new_w, new_h
 
 

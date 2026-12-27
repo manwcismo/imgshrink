@@ -18,6 +18,8 @@ the browser's built-in image codecs — files are never uploaded.
 ### 2. Command line (batch folders, scripts)
 
 ```bash
+git clone https://github.com/manwcismo/imgshrink.git
+cd imgshrink
 pip install .              # PPM/BMP only, zero dependencies
 pip install ".[pillow]"    # + PNG/JPEG/WebP/GIF via Pillow
 
@@ -33,7 +35,11 @@ Without installing, from a checkout: `PYTHONPATH=src python3 -m imgshrink ...`
 
 - **Batch processing** of a single file or a whole directory, optionally
   `--recursive` (folder structure is preserved; the output folder is never
-  re-scanned, and inputs are never overwritten).
+  re-scanned, and inputs are never overwritten). If two inputs would map
+  to the same output file (`a.ppm` + `a.bmp` → `a.png`), the second one
+  fails loudly instead of overwriting the first result; outputs left by
+  earlier runs in the output folder *are* overwritten. The output folder
+  must not be the input folder or one of its parents.
 - **Resize** by `--max-width` / `--max-height` (aspect-preserving, never
   upscales) or `--scale`, with `--method nearest` or `bilinear`
   (centre-aligned sampling, implemented from scratch).
@@ -56,10 +62,10 @@ Without installing, from a checkout: `PYTHONPATH=src python3 -m imgshrink ...`
 |---|---|
 | `input` | Input image file or directory |
 | `-o, --output DIR` | Output directory (default: `<input>_shrunk`, or `./imgshrink-output` for a single file) |
-| `--format {ppm,bmp,png,jpeg,webp,gif}` | Output format (default: keep each file's format) |
+| `--format {ppm,bmp,png,jpeg,jpg,webp,gif}` | Output format (`jpg` = `jpeg`; default: keep each file's format) |
 | `--max-width N` / `--max-height N` | Shrink to fit, preserving aspect ratio; never upscales |
-| `--scale F` | Scale factor, e.g. `0.5` (may upscale above 1) |
-| `--quality 1-100` | JPEG/WebP quality (Pillow); for BMP, < 60 drops alpha (32→24 bit) |
+| `--scale F` | Scale factor, e.g. `0.5` (may upscale above 1; applied first, then `--max-*` caps the result) |
+| `--quality 1-100` | JPEG/WebP quality (Pillow); for BMP, < 60 drops alpha (32→24 bit); ignored for PPM/PNG/GIF |
 | `--method {nearest,bilinear}` | Resize algorithm (default `bilinear`) |
 | `--recursive` | Recurse into subdirectories |
 | `--dry-run` | Report the plan without writing files |
@@ -96,6 +102,13 @@ Done: 1 succeeded, 1 skipped, 0 failed. Total 5242880 -> 412300 bytes (+92.1% sa
 - PPM has no alpha channel; converting to PPM drops transparency. JPEG
   output composites transparency onto white.
 - Animated GIF/WebP: only the first frame is processed.
+- A 32-bit BMP whose alpha byte is 0 for every pixel is treated as fully
+  opaque (many writers leave that byte unused); genuinely transparent
+  BMPs with any non-zero alpha keep their transparency.
+- Output is capped at 100 megapixels as a safety limit against
+  accidental huge allocations from `--scale`.
+- Exit codes: `0` when nothing failed (skips are fine), `1` when any
+  file failed, `2` for usage errors such as a missing input.
 - Bilinear resizing is point-sampled; for very large downscales of photos,
   the browser version (high-quality canvas smoothing) or Pillow-based
   tools may look slightly better.

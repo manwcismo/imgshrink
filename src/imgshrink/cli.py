@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -145,7 +146,7 @@ def process_file(source: Path, output: Path, options: Options, explicit: bool = 
         output.write_bytes(encoded)
         return Result("ok", source, output, in_bytes=in_bytes, out_bytes=len(encoded),
                       in_size=(image.width, image.height), out_size=(new_w, new_h))
-    except (ValueError, RuntimeError, OSError) as exc:
+    except (ValueError, RuntimeError, OSError, MemoryError, OverflowError) as exc:
         return Result("failed", source, reason=str(exc), in_bytes=in_bytes)
 
 
@@ -200,8 +201,8 @@ def run(argv: list[str] | None = None) -> int:
 
     if args.quality is not None and not 1 <= args.quality <= 100:
         parser.error("--quality must be between 1 and 100")
-    if args.scale is not None and args.scale <= 0:
-        parser.error("--scale must be positive")
+    if args.scale is not None and (not math.isfinite(args.scale) or args.scale <= 0):
+        parser.error("--scale must be a positive finite number")
     for name in ("max_width", "max_height"):
         value = getattr(args, name)
         if value is not None and value <= 0:
@@ -219,6 +220,17 @@ def run(argv: list[str] | None = None) -> int:
         output_dir = source_root.parent / (source_root.name + "_shrunk")
     else:
         output_dir = Path("imgshrink-output")
+    if source_root.is_dir():
+        out_resolved = output_dir.resolve()
+        root_resolved = source_root.resolve()
+        if out_resolved == root_resolved or out_resolved in root_resolved.parents:
+            print(
+                "error: output directory must not be the input directory "
+                "or one of its parents (every input would be excluded "
+                "to avoid re-scanning outputs); pick a separate folder",
+                file=sys.stderr,
+            )
+            return 2
     options = Options(output_dir=output_dir, fmt=fmt, max_width=args.max_width,
                       max_height=args.max_height, scale=args.scale, quality=args.quality,
                       method=args.method, dry_run=args.dry_run)
@@ -234,6 +246,7 @@ def run(argv: list[str] | None = None) -> int:
         return 0
 
     results: list[Result] = []
+    claimed: dict[str, Path] = {}  # output path (case-folded) -> first source
     for source, relative in jobs:
         # Sniff first so the output extension matches the real format when
         # --format is not given.
@@ -244,7 +257,27 @@ def run(argv: list[str] | None = None) -> int:
             except OSError:
                 effective_fmt = None
         output = _output_path(options, source, relative, effective_fmt)
-        results.append(process_file(source, output, options, explicit=explicit))
+        # Two inputs can map to one output (a.ppm + a.bmp -> a.png).
+        # Never let the second silently overwrite the first: report it
+        # as failed and leave the earlier output intact.
+        key = str(output.resolve()).lower()
+        if effective_fmt is not None and key in claimed:
+            try:
+                in_bytes = source.stat().st_size
+            except OSError:
+                in_bytes = 0
+            results.append(Result(
+                "failed", source, output,
+                reason=(f"output {output} would overwrite the result for "
+                        f"{claimed[key]}; rename one input or convert "
+                        "them separately"),
+                in_bytes=in_bytes,
+            ))
+            continue
+        result = process_file(source, output, options, explicit=explicit)
+        if result.status in ("ok", "planned"):
+            claimed[key] = source
+        results.append(result)
 
     total_in = total_out = 0
     counts = {"ok": 0, "planned": 0, "skipped": 0, "failed": 0}

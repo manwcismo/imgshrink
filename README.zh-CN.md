@@ -16,6 +16,8 @@
 ### 2. 命令行版（批量处理文件夹、写脚本）
 
 ```bash
+git clone https://github.com/manwcismo/imgshrink.git
+cd imgshrink
 pip install .              # 只处理 PPM/BMP，零依赖
 pip install ".[pillow]"    # 加上 Pillow 后支持 PNG/JPEG/WebP/GIF
 
@@ -30,7 +32,10 @@ imgshrink photos/ --dry-run --recursive   # 只看计划，不写文件
 ## 功能
 
 - **批量处理**单个文件或整个目录，可 `--recursive` 递归子目录（保留目录
-  结构；输出目录不会被重复扫描；绝不覆盖原图）。
+  结构；输出目录不会被重复扫描；绝不覆盖原图）。两个输入若会写到同一个
+  输出文件（如 `a.ppm` + `a.bmp` → `a.png`），第二个会明确报错而不是
+  悄悄覆盖第一个的结果；输出目录里以前运行留下的同名输出则会被覆盖。
+  输出目录不能是输入目录本身或它的上级目录。
 - **缩放**：`--max-width` / `--max-height`（保持比例、只缩不放大）或
   `--scale`，算法可选 `--method nearest`（最近邻）或 `bilinear`（双线性，
   中心对齐采样，自己实现的）。
@@ -50,10 +55,10 @@ imgshrink photos/ --dry-run --recursive   # 只看计划，不写文件
 |---|---|
 | `input` | 输入图片文件或目录 |
 | `-o, --output 目录` | 输出目录（默认 `<输入>_shrunk`；单文件默认 `./imgshrink-output`） |
-| `--format {ppm,bmp,png,jpeg,webp,gif}` | 输出格式（默认保持原格式） |
+| `--format {ppm,bmp,png,jpeg,jpg,webp,gif}` | 输出格式（`jpg` 即 `jpeg`；默认保持原格式） |
 | `--max-width N` / `--max-height N` | 缩到不超过该尺寸，保持比例，只缩不放大 |
-| `--scale F` | 缩放倍数，如 `0.5`（大于 1 可放大） |
-| `--quality 1-100` | JPEG/WebP 质量（Pillow）；BMP 时 <60 去掉透明通道（32→24 位） |
+| `--scale F` | 缩放倍数，如 `0.5`（大于 1 可放大；先缩放，再被 `--max-*` 封顶） |
+| `--quality 1-100` | JPEG/WebP 质量（Pillow）；BMP 时 <60 去掉透明通道（32→24 位）；PPM/PNG/GIF 忽略此参数 |
 | `--method {nearest,bilinear}` | 缩放算法（默认 `bilinear`） |
 | `--recursive` | 递归处理子目录 |
 | `--dry-run` | 只报告计划，不写文件 |
@@ -86,6 +91,11 @@ Done: 1 succeeded, 1 skipped, 0 failed. Total 5242880 -> 412300 bytes (+92.1% sa
   编码可挤。照片想大幅变小请转 WebP/JPEG。
 - PPM 没有透明通道，转 PPM 会丢透明度；输出 JPEG 时透明部分填白色。
 - 动图 GIF/WebP 只处理第一帧。
+- 32 位 BMP 若每个像素的透明字节都是 0，会按完全不透明处理
+  （很多写入工具根本不用这个字节）；只要有非零透明值就保留透明度。
+- 输出上限 1 亿像素，防止 `--scale` 误填导致超大内存分配。
+- 退出码：无失败（含跳过）为 `0`；有文件失败为 `1`；
+  输入不存在等参数错误为 `2`。
 - 双线性缩放是点采样；照片大幅缩小时，网页版（浏览器高质量平滑）或
   基于 Pillow 的工具画质可能略好。
 - 纯 Python 逐像素循环处理日常批量没问题，超大图片会比原生工具慢。

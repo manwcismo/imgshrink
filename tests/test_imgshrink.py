@@ -41,7 +41,7 @@ def run_cli(argv, env=None):
     with mock.patch.dict(os.environ, env or {}):
         if env is None:
             os.environ.pop("IMGSHRINK_NO_PILLOW", None)
-        with contextlib.redirect_stdout(buf):
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             code = run(argv)
     return code, buf.getvalue()
 
@@ -103,6 +103,14 @@ class TestBMP(unittest.TestCase):
         back = parse_bmp(write_bmp(img, 32))
         self.assertEqual(back.pixels, img.pixels)
 
+    def test_32bit_all_zero_alpha_means_opaque(self):
+        # Writers that leave the reserved alpha byte at 0 must not turn
+        # the picture fully transparent.
+        img = Image(2, 1, bytes((10, 20, 30, 0, 40, 50, 60, 0)))
+        back = parse_bmp(write_bmp(img, 32))
+        self.assertEqual(back.pixel(0, 0), (10, 20, 30, 255))
+        self.assertFalse(back.has_alpha())
+
     def test_24bit_roundtrip(self):
         img = gradient(7, 5)  # odd width exercises row padding
         back = parse_bmp(write_bmp(img, 24))
@@ -142,6 +150,14 @@ class TestResize(unittest.TestCase):
         self.assertEqual(target_size(100, 50, max_height=10), (20, 10))
         self.assertEqual(target_size(100, 50, scale=0.5), (50, 25))
         self.assertEqual(target_size(100, 50, max_width=30, scale=0.5), (30, 15))
+
+    def test_target_size_rejects_bad_arguments(self):
+        for kwargs in ({"max_width": 0}, {"max_height": -5},
+                       {"scale": 0}, {"scale": float("nan")},
+                       {"scale": float("inf")}, {"scale": 1e9}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    target_size(100, 50, **kwargs)
 
 
 class TestCLI(unittest.TestCase):
@@ -195,6 +211,33 @@ class TestCLI(unittest.TestCase):
         (bpp,) = struct.unpack_from("<H", data, 28)
         self.assertEqual(bpp, 24)
         self.assertLess(len(data), len(src.read_bytes()))
+
+    def test_output_collision_does_not_overwrite(self):
+        # a.ppm and a.bmp both convert to a.ppm: the second must fail
+        # loudly instead of silently replacing the first result.
+        src = self.root / "collide"
+        src.mkdir()
+        (src / "a.ppm").write_bytes(write_ppm(gradient(4, 4)))
+        (src / "a.bmp").write_bytes(write_bmp(gradient(4, 4), 24))
+        out = self.root / "out"
+        code, report = run_cli([str(src), "-o", str(out), "--format", "ppm"])
+        self.assertEqual(code, 1)
+        self.assertIn("would overwrite", report)
+        self.assertIn("1 succeeded, 0 skipped, 1 failed", report)
+        self.assertTrue((out / "a.ppm").exists())
+
+    def test_output_dir_must_not_be_input_dir(self):
+        code, report = run_cli([str(self.src), "-o", str(self.src)])
+        self.assertEqual(code, 2)
+        self.assertIn("output directory", report)
+
+    def test_huge_scale_fails_cleanly(self):
+        code, report = run_cli(
+            [str(self.src / "a.ppm"), "-o", str(self.root / "out"),
+             "--scale", "1e9"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("safety limit", report)
 
     def test_missing_input_returns_2(self):
         code, _ = run_cli([str(self.root / "nope")])
